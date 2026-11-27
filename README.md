@@ -2,7 +2,9 @@
 
 ## Setup on linux distribuitions
 
-Requirements: gcc compiler
+Requirements: 
+-gcc compiler
+-both git and gitHub with auth previously configured
 
 0. Clone the repo with
 ```git
