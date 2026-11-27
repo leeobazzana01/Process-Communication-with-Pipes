@@ -5,9 +5,14 @@
 Requirements: gcc compiler
 
 0. Clone the repo with
-```c
-git clone 
-
+```git
+git clone https://github.com/leeobazzana01/Process-Communication-with-Pipes/tree/main
 ```
-2. Compile the code
-3. Execute
+1. Compile the code
+```C
+gcc -o pipes pipes.c
+```
+2. Execute
+```
+./pipes
+```
