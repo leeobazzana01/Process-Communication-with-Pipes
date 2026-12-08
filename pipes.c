@@ -11,6 +11,14 @@
 void client(int, int); 
 void server(int, int);
 
+//prototipagem das funções de cálculo das estimativas
+float media_simples(int tamanho, float notas[]);
+float media_aparada(int tamanho, float notas[]);
+float mediana(int tamanho, float notas[]);
+float moda(int tamanho, float notas[]);
+float amplitude(int tamanho, float notas[]);
+float desvio_padrao(int tamanho, float notas[]);
+
 int main(void){
     int descritor;
     int pipe1[2]; //pra comunicação de pai -> filho, no índice zero a comunicação está fechada, em 1 a leitura do pai no filho está aberta
