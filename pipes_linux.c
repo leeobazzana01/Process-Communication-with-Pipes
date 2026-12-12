@@ -3,7 +3,8 @@
 #include <string.h> 
 #include <unistd.h> 
 #include <fcntl.h> 
-#include <math.h> 
+#include <math.h>
+#include <pthread.h> //threads (compilar com -pthread)
 
 #define MAXBUFF 1024 //define o tamanho total dos buffers, o total de caracteres que 'read' e 'write' tem como limite
 #define MAXBUFF_SZ "1023" //usado com scanf para realizar a leitura dos caracteres, concatenando com o \0
@@ -192,6 +193,31 @@ static float *copia_ordenada(int tamanho, float notas[]){
     return copia;
 }
 
+//THREADS: uma thread para cada estimativa
+#define NUM_THREADS 6
+
+//dados de cada thread: qual calculo fazer, os valores e onde guardar o resultado
+typedef struct{
+    int calculo;      //0 a 5: qual estimativa essa thread calcula
+    int tamanho;
+    float *notas;     //as threads so leem o vetor, nenhuma altera
+    float resultado;
+} Tarefa;
+
+//funcao executada por cada thread
+static void *thread_calculo(void *arg){
+    Tarefa *t = (Tarefa *)arg;
+    switch(t->calculo){
+        case 0: t->resultado = media_simples(t->tamanho, t->notas); break;
+        case 1: t->resultado = media_aparada(t->tamanho, PERCENTUAL_APARADA, t->notas); break;
+        case 2: t->resultado = mediana(t->tamanho, t->notas); break;
+        case 3: t->resultado = moda(t->tamanho, t->notas); break;
+        case 4: t->resultado = amplitude(t->tamanho, t->notas); break;
+        case 5: t->resultado = desvio_padrao(t->tamanho, t->notas); break;
+    }
+    return NULL;
+}
+
 void server(int readfd, int writefd){
     char buff[MAXBUFF] = {0};
     char nome_saida[MAXBUFF + 16];
@@ -199,6 +225,9 @@ void server(int readfd, int writefd){
     FILE *arq, *saida;
     float *notas = NULL, valor;
     int tamanho = 0, capacidade = 16;
+    int i;
+    pthread_t threads[NUM_THREADS];
+    Tarefa tarefas[NUM_THREADS];
 
     //recebe o nome do arquivo pelo pipe1
     if((n = read(readfd, buff, MAXBUFF - 1)) <= 0){
@@ -251,7 +280,22 @@ void server(int readfd, int writefd){
         return;
     }
 
-    //calcula as estimativas e monta a resposta
+    //cria uma thread para cada estimativa
+    for(i = 0; i < NUM_THREADS; i++){
+        tarefas[i].calculo = i;
+        tarefas[i].tamanho = tamanho;
+        tarefas[i].notas = notas;
+        if(pthread_create(&threads[i], NULL, thread_calculo, &tarefas[i]) != 0){
+            envia_msg(writefd, "\nErro: servidor nao conseguiu criar as threads!\n");
+            exit(1);
+        }
+    }
+
+    //espera todas as threads terminarem antes de usar os resultados
+    for(i = 0; i < NUM_THREADS; i++)
+        pthread_join(threads[i], NULL);
+
+    //monta a resposta com o resultado de cada thread
     snprintf(buff, MAXBUFF,
         "\n===== Estimativas estatisticas (%d valores) =====\n"
         "Media simples ........... %.2f\n"
@@ -261,12 +305,12 @@ void server(int readfd, int writefd){
         "Amplitude ............... %.2f\n"
         "Desvio padrao ........... %.2f\n",
         tamanho,
-        media_simples(tamanho, notas),
-        PERCENTUAL_APARADA, media_aparada(tamanho, PERCENTUAL_APARADA, notas),
-        mediana(tamanho, notas),
-        moda(tamanho, notas),
-        amplitude(tamanho, notas),
-        desvio_padrao(tamanho, notas));
+        tarefas[0].resultado,
+        PERCENTUAL_APARADA, tarefas[1].resultado,
+        tarefas[2].resultado,
+        tarefas[3].resultado,
+        tarefas[4].resultado,
+        tarefas[5].resultado);
 
     free(notas);
 
