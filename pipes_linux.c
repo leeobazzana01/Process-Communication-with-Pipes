@@ -5,12 +5,15 @@
 #include <fcntl.h> 
 #include <math.h> 
 
-#define MAXBUFF 1024 //define o tamanho total dos buffers, o total de caracteres que 'read' e 'write' tem como limite 
+#define MAXBUFF 1024 //define o tamanho total dos buffers, o total de caracteres que 'read' e 'write' tem como limite
 #define MAXBUFF_SZ "1023" //usado com scanf para realizar a leitura dos caracteres, concatenando com o \0
 
 //prototipagem das funções recebendo dois inteiros (descritores de pipe) e nao retornando nada.
-void client(int, int); 
+void client(int, int);
 void server(int, int);
+
+//prototipagem da funcao que testa se a entrada e int ou float
+int tipo_numero(char s[]);
 
 //prototipagem das funções de cálculo das estimativas
 float media_simples(int tamanho, float notas[]);
@@ -22,8 +25,8 @@ float desvio_padrao(int tamanho, float notas[]);
 
 int main(void){
     int descritor;
-    int pipe1[2]; //pra comunicação de pai -> filho, no índice zero a comunicação está fechada, em 1 a leitura do pai no filho está aberta
-    int pipe2[2]; //pra comunização de filho -> pai, no índice zero fecha a escrita, em 1 a escrita do filho no pai está aberta
+    int pipe1[2]; //pai -> filho: pai escreve em pipe1[1], filho le em pipe1[0]
+    int pipe2[2]; //filho -> pai: filho escreve em pipe2[1], pai le em pipe2[0]
 
     if((pipe(pipe1) < 0) || (pipe(pipe2) < 0)){
         printf("\nErro na chamada pipe!\n\n");
@@ -35,20 +38,20 @@ int main(void){
         exit(0);
     }
     else if(descritor > 0){
-        close(pipe1[0]); 
+        close(pipe1[0]);
         close(pipe2[1]);
 
         client(pipe2[0], pipe1[1]); //chama cliente no pai
 
-        close(pipe1[1]); 
-        close(pipe2[0]); 
+        close(pipe1[1]);
+        close(pipe2[0]);
         exit(0);
     }
     else{
         close(pipe1[1]);
         close(pipe2[0]);
 
-        server(pipe1[0], pipe2[1]);
+        server(pipe1[0], pipe2[1]); //chama servidor no filho
 
         close(pipe1[0]);
         close(pipe2[1]);
@@ -57,39 +60,99 @@ int main(void){
     return(0);
 }
 
+//verifica se a string digitada e um numero
+//retorna 0 se for invalido (letra, palavra...), 1 se for inteiro e 2 se for float
+//aceita virgula ou ponto como separador decimal (a virgula vira ponto)
+int tipo_numero(char s[]){
+    int i = 0, digitos = 0, separadores = 0;
+
+    if(s[0] == '+' || s[0] == '-')   //sinal opcional no inicio
+        i = 1;
+
+    for(; s[i] != '\0'; i++){
+        if(s[i] >= '0' && s[i] <= '9')
+            digitos++;
+        else if(s[i] == '.' || s[i] == ','){
+            separadores++;
+            s[i] = '.';              //7,5 vira 7.5
+        }
+        else
+            return 0;                //qualquer outro caractere: nao e numero
+    }
+
+    if(digitos == 0 || separadores > 1)
+        return 0;
+    if(separadores == 0)
+        return 1;                    //inteiro
+    return 2;                        //float
+}
+
 void client(int readfd, int writefd){
     //readfd: leitura do pipe2[0]
     //writefd: escrita no pipe1[1]
 
     char buff[MAXBUFF] = {0};
-    int n, fd=1;
+    char nome[MAXBUFF] = {0};
+    int n, tipo, total = 0, fd = 1;
+    FILE *arq;
 
-    //le o nome do arquivo de entrada padrão (teclado) e envia para o processo filho (servidor) através do pipe
+    //le o nome do arquivo e cria o arquivo
     printf("\nInforme o nome do arquivo: ");
-    n = scanf("%"MAXBUFF_SZ"[^\n]%*c", buff);
-
-    if(n<1){
-        printf("\nFunção client: erro ao ler o nome do arquivo!\n");
+    n = scanf("%"MAXBUFF_SZ"[^\n]%*c", nome);
+    if(n < 1){
+        printf("\nFuncao client: erro ao ler o nome do arquivo!\n");
         exit(0);
     }
 
+    if((arq = fopen(nome, "w")) == NULL){
+        printf("\nFuncao client: erro ao criar o arquivo %s!\n", nome);
+        exit(0);
+    }
+
+    //loop: le os valores ate o usuario digitar q
+    while(1){
+        printf("\nDigite um valor inteiro ou float ou pressione q pra encerrar: ");
+        if(scanf("%"MAXBUFF_SZ"s", buff) != 1)   //fim da entrada (Ctrl+D)
+            break;
+
+        if(strcmp(buff, "q") == 0)
+            break;
+
+        tipo = tipo_numero(buff);
+        if(tipo == 0){
+            printf("Erro: '%s' nao e um numero inteiro nem float! Digite novamente.\n", buff);
+            continue;
+        }
+
+        fprintf(arq, "%s\n", buff);   //grava o valor no arquivo, um por linha
+        total++;
+        if(tipo == 1)
+            printf("Valor %s aceito (inteiro).\n", buff);
+        else
+            printf("Valor %s aceito (float).\n", buff);
+    }
+    fclose(arq);   //fecha antes de enviar, para os valores estarem gravados no disco
+
+    printf("\n%d valor(es) gravado(s) em %s. Enviando ao servidor...\n", total, nome);
+    fflush(stdout); //esvazia o buffer do printf antes de usar write direto na tela
+
     //envia o nome do arquivo p o filho pelo pipe1
-    n = strlen(buff);
-    if (write(writefd, buff, n) != n){
-        printf("\nFunção client: erro no envio do nome do arquivo!\n");
+    n = strlen(nome);
+    if (write(writefd, nome, n) != n){
+        printf("\nFuncao client: erro no envio do nome do arquivo!\n");
         exit(0);
     }
 
     //le os dados vindos do servidor e escreve-os p saida padrao (video)
     while((n = read(readfd, buff, MAXBUFF)) > 0){
         if(write(fd, buff, n) != n){
-            printf("\nFunção client: erro na escrita para o video!\n");
+            printf("\nFuncao client: erro na escrita para o video!\n");
             exit(0);
         }
-        else if(n < 0){
-            printf("\n\nFuncao client: erro na leitura do pipe!\n");
-            exit(0);
-        }
+    }
+    if(n < 0){
+        printf("\n\nFuncao client: erro na leitura do pipe!\n");
+        exit(0);
     }
     return;
 }
@@ -98,7 +161,7 @@ void client(int readfd, int writefd){
 //recebe pelo pipe o nome do arquivo enviado pelo client
 //abre o arquivo e lê tds os valores numericos
 //calcula as estimativas estatisticas
-//grava os resultados no arquivo
+//grava os resultados no arquivo e devolve ao client pelo pipe
 #define PERCENTUAL_APARADA 10   //remove 10% de cada ponta p media aparada
 
 //envia uma msg para o client pelo pipe
@@ -144,10 +207,9 @@ void server(int readfd, int writefd){
     }
     buff[n] = '\0';
 
-    //abre o arquivo somente para leitura 
+    //abre o arquivo somente para leitura
     if((fd = open(buff, O_RDONLY)) < 0){
-        snprintf(buff, MAXBUFF, "\nErro: servidor nao consegue abrir o arquivo solicitado!\n");
-        envia_msg(writefd, buff);
+        envia_msg(writefd, "\nErro: servidor nao consegue abrir o arquivo solicitado!\n");
         return;
     }
     snprintf(nome_saida, sizeof(nome_saida), "%s.resultado", buff);
@@ -159,7 +221,7 @@ void server(int readfd, int writefd){
         return;
     }
 
-    //percorre tds os valores do arquivo 
+    //percorre tds os valores do arquivo
     notas = malloc(capacidade * sizeof(float));
     if(notas == NULL){
         fclose(arq);
@@ -217,15 +279,15 @@ void server(int readfd, int writefd){
         fprintf(stderr, "\nFuncao server: nao foi possivel criar %s\n", nome_saida);
     }
 
-    //devolve o resultado ao client pelo pipe2 
+    //devolve o resultado ao client pelo pipe2
     envia_msg(writefd, buff);
     return;
 }
 
 //corpo das funções do cálculo de estimativas estatísticas
-
+//as somas usam double para nao perder precisao
 float media_simples(int tamanho, float notas[]){
-    float soma = 0;
+    double soma = 0;
     int i;
     for(i = 0; i < tamanho; i++)
         soma += notas[i];
@@ -235,7 +297,8 @@ float media_simples(int tamanho, float notas[]){
 //descarta percentual dos menores e dos maiores valores e tira a média
 float media_aparada(int tamanho, int percentual, float notas[]){
     int k = (tamanho * percentual) / 100;   //qtos cortar em cada ponta p calcular a media aparada
-    float *ord, soma = 0;
+    float *ord;
+    double soma = 0;
     int i;
 
     if(2 * k >= tamanho)                    //nada sobraria: usa a média simples
@@ -260,7 +323,7 @@ float mediana(int tamanho, float notas[]){
     return m;
 }
 
-//valor mais frquqente, se tiver empate retorna o menor valor
+//valor mais frequente, se tiver empate retorna o menor valor
 float moda(int tamanho, float notas[]){
     float *ord = copia_ordenada(tamanho, notas);
     float m = ord[0];
@@ -282,8 +345,13 @@ float moda(int tamanho, float notas[]){
 
 //amplitude da amostra (maior - menor)
 float amplitude(int tamanho, float notas[]){
-    float min = notas[0], max = notas[0];
+    float min, max;
     int i;
+
+    if(tamanho < 1)
+        return 0;
+    min = notas[0];
+    max = notas[0];
     for(i = 1; i < tamanho; i++){
         if(notas[i] < min) min = notas[i];
         if(notas[i] > max) max = notas[i];
@@ -291,14 +359,21 @@ float amplitude(int tamanho, float notas[]){
     return max - min;
 }
 
-// desvio padrao amostral (n-1)
+//desvio padrao amostral (n-1) 
 float desvio_padrao(int tamanho, float notas[]){
-    float media, soma = 0;
+    double media = 0, soma = 0, dif;
     int i;
+
     if(tamanho < 2)
         return 0;
-    media = media_simples(tamanho, notas);
+
     for(i = 0; i < tamanho; i++)
-        soma += (notas[i] - media) * (notas[i] - media);
+        media += notas[i];
+    media = media / tamanho;
+
+    for(i = 0; i < tamanho; i++){
+        dif = notas[i] - media;
+        soma += dif * dif;
+    }
     return sqrt(soma / (tamanho - 1));
 }

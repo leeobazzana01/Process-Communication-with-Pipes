@@ -1,20 +1,22 @@
-# Process Communication with Pipes
+# Comunicação de Processos com Pipes
 
-## Setup on linux distribuitions
+## Como compilar e rodar em Distribuições Linux (debian)
 
-Requirements: 
--gcc compiler
--both git and gitHub with auth previously configured
+Requisitos: 
+-Compilador gcc (se não for nativo da sua distribuição)
+-Git e Github previamente configurados
 
-0. Clone the repo with
+Passo a passo:
+
+0. Clonar o repositório
 ```git
 git clone https://github.com/leeobazzana01/Process-Communication-with-Pipes/tree/main
 ```
-1. Compile the code
+1. Compilar o código (substitua 'arquivo_compilado' pelo nome de sua escolha)
 ```C
-gcc -o pipes pipes.c
+gcc -o arquivo_compilado pipes_linux.c -lm
 ```
-2. Execute
+2. Executar
 ```
-./pipes
+./arquivo_compilado
 ```
